@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "画境 · 挂画效果工作室",
+  "short_name": "画境",
+  "description": "为真实空间试挂、装裱和导出画作搭配。",
+  "lang": "zh-CN",
+  "display": "standalone",
+  "scope": "./",
+  "start_url": "./",
+  "background_color": "#efede8",
+  "theme_color": "#ffffff",
+  "icons": [
+    {"src": "icon-192.png", "type": "image/png", "sizes": "192x192"},
+    {"src": "icon-512.png", "type": "image/png", "sizes": "512x512", "purpose":"any maskable"}
+  ]
+}
