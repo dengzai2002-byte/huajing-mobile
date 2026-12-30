@@ -1,50 +1,80 @@
 'use strict';
 const base=self.registration.scope;
-const version='onsite-1.0-r2-'+new URL(base).pathname;
-const files=['index.html','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png','maskable.png','install.html','install-qr.png'];
-const urls=files.map(p=>new URL(p,base).href);
-const start=urls[0];
-async function precache(){
-  const cache=await caches.open(version);
-  const entries=await Promise.all(urls.map(async url=>{
-    const response=await fetch(url+'?rev=onsite-1-0-r2',{cache:'reload',credentials:'omit',redirect:'error'});
-    if(!response.ok) throw Error('Failed asset');
-    if(url===start && !(await response.clone().text()).includes('<!--art-correction-1-->'))throw Error('Incomplete app');
-    return [url,response];
-  }));
-  for(const [url,response] of entries)await cache.put(url,response);
+const path=new URL(base).pathname;
+const version='onsite-1.0-r3-'+path;
+const url=name=>new URL(name,base).href;
+const main=url('index.html');
+const launch=url('start.html');
+const required=[main,url('icon-180.png'),url('manifest.webmanifest'),url('icon-192.png'),url('icon-512.png'),url('maskable.png')];
+const extras=[...Array.from({length:7},(_,n)=>url('samples/'+n+'.jpg')),url('install.html'),url('install-qr.png')];
+const recognized=new Set([...required,...extras]);
+async function validPage(response){
+ if(!response||!response.ok)return false;
+ const text=await response.clone().text();
+ return text.includes('<!--onsite-fast-3-->') && text.includes('<!--huajing-shell-end-->') && text.includes('id="samples"');
 }
-self.addEventListener('install',evt=>evt.waitUntil(precache().then(()=>self.skipWaiting())));
-self.addEventListener('activate',evt=>evt.waitUntil((async()=>{
-  await self.clients.claim();
-  await caches.delete('onsite-1.0-r1-'+new URL(base).pathname);
-  await caches.delete('huajing-mobile-v1-'+new URL(base).pathname);
+async function fetchLimit(resource,ms){
+ const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),ms);
+ try{
+  const response=await fetch(resource,{signal:abort.signal,redirect:'error',credentials:'omit'});
+  if(!response.ok)throw Error('Resource unavailable');
+  return response
+ }finally{clearTimeout(timer)}
+}
+async function cachePage(){
+ const c=await caches.open(version);
+ let r=await fetchLimit(main+'?rev=onsite-r3',16000);
+ if(!await validPage(r))throw Error('Incomplete startup page');
+ await c.put(main,r)
+}
+async function storeMissing(list){
+ const c=await caches.open(version);
+ await Promise.all(list.map(async key=>{
+  if(await c.match(key))return;
+  try{
+   const response=await fetchLimit(key,10000);
+   await c.put(key,response)
+  }catch{}
+ }))
+}
+self.addEventListener('install',event=>event.waitUntil(cachePage().then(()=>self.skipWaiting())));
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+ await self.clients.claim();
+ await Promise.all(['huajing-mobile-v1-','onsite-1.0-r1-','onsite-1.0-r2-'].map(v=>caches.delete(v+path)));
 })()));
-// Only the app shell is cached. Photos, exports and drawings are never requested.
-self.addEventListener('fetch',evt=>{
-  if(evt.request.method!=='GET')return;
-  const u=new URL(evt.request.url);
-  u.search='';u.hash='';
-  const key=u.href===base?start:u.href;
-  if(!urls.includes(key))return;
-  evt.respondWith((async()=>{
-    const cached=await caches.open(version).then(c=>c.match(key)).catch(()=>null);
-    if(cached)return cached;
-    return fetch(evt.request);
-  })());
+self.addEventListener('fetch',event=>{
+ const request=event.request;
+ if(request.method!=='GET')return;
+ const u=new URL(request.url),retry=u.searchParams.has('retry');
+ u.search='';u.hash='';
+ const key=u.href===base||u.href===launch?main:u.href;
+ if(!recognized.has(key))return;
+ event.respondWith((async()=>{
+  const c=await caches.open(version).catch(()=>null);
+  const saved=c&&await c.match(key).catch(()=>null);
+  if(saved&&!retry)return saved;
+  try{
+   const response=await fetch(request);
+   if(c&&response.ok&&(key!==main||await validPage(response)))await c.put(key,response.clone()).catch(()=>{});
+   return response.ok?response:(saved||response)
+  }catch(e){if(saved)return saved;throw e}
+ })())
 });
-self.addEventListener('message',evt=>{
-  if(evt.data!=='check'&&evt.data!=='repair')return;
-  const port=evt.ports[0];
-  evt.waitUntil((async()=>{
-    try{
-      if(evt.data==='repair')await precache();
-      const c=await caches.open(version);
-      const parts=await Promise.all(urls.map(u=>c.match(u)));
-      if(parts.some(f=>!f||!f.ok))throw Error('Missing asset');
-      const html=await parts[0].text();
-      const ok=html.includes('<!--art-correction-1-->') && html.split('data:image/jpeg;base64,').length>=8 && html.length>1600000;
-      port.postMessage(ok);
-    }catch(e){port.postMessage(false)}
-  })());
+self.addEventListener('message',event=>{
+ if(!['check','repair'].includes(event.data)||!event.ports[0])return;
+ const port=event.ports[0];
+ event.waitUntil((async()=>{
+  try{
+   const c=await caches.open(version);
+   if(event.data==='repair'){
+    if(!await validPage(await c.match(main)))await cachePage();
+    await storeMissing(required.slice(1))
+   }
+   const pageOK=await validPage(await c.match(main));
+   const existing=new Set((await c.keys()).map(key=>key.url));
+   const ready=pageOK&&required.every(key=>existing.has(key));
+   port.postMessage(ready);
+   if(ready&&extras.some(key=>!existing.has(key)))await storeMissing(extras)
+  }catch{port.postMessage(false)}
+ })())
 });
