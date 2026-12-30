@@ -1,15 +1,15 @@
 'use strict';
 const base=self.registration.scope;
-const version='onsite-1.0-r1-'+new URL(base).pathname;
+const version='onsite-1.0-r2-'+new URL(base).pathname;
 const files=['index.html','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png','maskable.png','install.html','install-qr.png'];
 const urls=files.map(p=>new URL(p,base).href);
 const start=urls[0];
 async function precache(){
   const cache=await caches.open(version);
   const entries=await Promise.all(urls.map(async url=>{
-    const response=await fetch(url+'?rev=onsite-1-0',{cache:'reload',credentials:'omit',redirect:'error'});
+    const response=await fetch(url+'?rev=onsite-1-0-r2',{cache:'reload',credentials:'omit',redirect:'error'});
     if(!response.ok) throw Error('Failed asset');
-    if(url===start && !(await response.clone().text()).includes('<!--onsite-1.0-->'))throw Error('Incomplete app');
+    if(url===start && !(await response.clone().text()).includes('<!--art-correction-1-->'))throw Error('Incomplete app');
     return [url,response];
   }));
   for(const [url,response] of entries)await cache.put(url,response);
@@ -17,6 +17,7 @@ async function precache(){
 self.addEventListener('install',evt=>evt.waitUntil(precache().then(()=>self.skipWaiting())));
 self.addEventListener('activate',evt=>evt.waitUntil((async()=>{
   await self.clients.claim();
+  await caches.delete('onsite-1.0-r1-'+new URL(base).pathname);
   await caches.delete('huajing-mobile-v1-'+new URL(base).pathname);
 })()));
 // Only the app shell is cached. Photos, exports and drawings are never requested.
@@ -42,7 +43,7 @@ self.addEventListener('message',evt=>{
       const parts=await Promise.all(urls.map(u=>c.match(u)));
       if(parts.some(f=>!f||!f.ok))throw Error('Missing asset');
       const html=await parts[0].text();
-      const ok=html.includes('<!--onsite-1.0-->') && html.split('data:image/jpeg;base64,').length>=8 && html.length>1600000;
+      const ok=html.includes('<!--art-correction-1-->') && html.split('data:image/jpeg;base64,').length>=8 && html.length>1600000;
       port.postMessage(ok);
     }catch(e){port.postMessage(false)}
   })());
