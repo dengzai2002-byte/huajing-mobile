@@ -213,7 +213,7 @@ header button.primary{padding-inline:6px}header .actions button.flat{min-width:3
 <i class="sep"></i><button class="flat desk" data-a="minus" data-i="minus" title="缩小"></button><button class="flat desk" data-a="fit" id="zoom" title="恢复适应画布">100%</button><button class="flat desk" data-a="plus" data-i="plus" title="放大"></button><button class="flat" data-a="focus" data-i="expand" title="切换大图预览"></button></div></div>
 <div id="stage"><canvas id="canvas" aria-label="挂画效果预览"></canvas><canvas id="glass" width="216" height="216" hidden></canvas><button id="miniZoom" data-a="fit">复位</button></div><div id="footbar"><div id="hint"></div><button id="offline" title="各端安装与离线使用">离线状态</button></div>
 </main>
-<div id="tray"><div class="row between"><div class="row"><h3>画作库</h3><small id="count"></small><i class="sep"></i><small>点击换画，保留画位和外框尺寸</small></div><button class="link" data-a="library" data-i="plus">批量添加</button></div><div id="strip"></div></div>
+<div id="tray"><div class="row between"><div class="row"><h3>画作库</h3><small id="count"></small><i class="sep"></i><small>换画时按原图比例显示</small></div><button class="link" data-a="library" data-i="plus">批量添加</button></div><div id="strip"></div></div>
 <aside><nav></nav><div id="ins"></div></aside>
 </div>
 <div id="toast" hidden></div><dialog id="dlg"></dialog><input type="file" id="picker" hidden>
@@ -229,8 +229,8 @@ const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceA
 const demo=JSON.parse(document.getElementById('samples').textContent), names=['日光客厅','青山流金','月白山茶','暮色映湖','风中虞美人','雾蓝鸢尾','晴海白帆'], assets=new Map(), cv=$('#canvas'),stage=$('#stage'),ins=$('#ins'),dlg=$('#dlg');
 const woods={'无框':'transparent','胡桃木':'#634331','原木':'#c89763','哑黑':'#272522','象牙白':'#eeeae2','香槟金':'#c0a06b','2127棕':'#754935','2127咖':'#4b332b','2127柚木':'#a86e41','2127浅咖':'#ae8971'};
 const light={br:100,ct:100,sat:100,temp:0,spot:0},shadow={sh:true,opacity:36,blur:2.6,dist:2.2,angle:48,color:'#291d14'};
-function slot(id){return {id,w:121,h:91,x:156,y:70,frame:'胡桃木',fw:1.6,mat:0,matColor:'#f5f1e7',fit:'cover',crop:[0,0,1,1],glass:false,texture:null,...light,...shadow}}
-function initial(){return {name:'日光客厅',bg:'0',q:[[.11,.01],[.89,.01],[.89,.79],[.11,.79]],W:312,H:208,calibrated:true,works:[slot('1')],library:names.slice(1).map((n,i)=>({n,id:String(i+1)})),active:0,sync:false,global:true,gap:10,strokes:[]}}
+function slot(id){return {id,w:91,h:91,x:156,y:70,frame:'胡桃木',fw:1.6,mat:0,matColor:'#f5f1e7',fit:'contain',crop:[0,0,1,1],glass:false,texture:null,...light,...shadow}}
+function initial(){return {dimensionBasis:'core',name:'日光客厅',bg:'0',q:[[.11,.01],[.89,.01],[.89,.79],[.11,.79]],W:312,H:208,calibrated:true,works:[slot('1')],library:names.slice(1).map((n,i)=>({n,id:String(i+1)})),active:0,sync:false,global:true,gap:10,strokes:[]}}
 let S=initial(),tab=0,mode='',labels=false,compare=false,lock=true,zoom=1,dx=0,dy=0,drag=null,brush=28,erase=false,undo=[],redo=[],time,RAF,db,restoreStatus='',pending=false,ready=false;
 const current=()=>S.works[S.active],asset=id=>assets.get(id),artName=id=>S.library.find(o=>o.id===id)?.n||'未命名',make=(w,h)=>{const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));return c};
 function toast(t){clearTimeout(time);$('#toast').textContent=t;$('#toast').hidden=false;time=setTimeout(()=>$('#toast').hidden=true,2600)}
@@ -303,7 +303,7 @@ async function start(){
    loaded.forEach((im,id)=>assets.set(id,im));
    const initialState=S;
    try{
-    S=old.s;refresh(true);paint();
+    S=old.s;migrateDimensions(S);refresh(true);paint();
     sessions=old.records;
     keys.forEach(id=>stored.add(id))
    }catch(e){
@@ -325,10 +325,45 @@ function checkpoint(){undo.push(clone(S));if(undo.length>40)undo.shift();redo=[]
 function apply(f,reset=false){checkpoint();f();compare=false;changed();refresh(reset)}
 function travel(back){let a=back?undo:redo,b=back?redo:undo;if(!a.length)return;b.push(S);S=a.pop();compare=false;changed();refresh()}
 function ratio(p){let im=asset(p.id);return im.width*p.crop[2]/(im.height*p.crop[3])}
-function fitSize(p){let r=ratio(p),e=2*((p.frame==='无框'?0:p.fw)+p.mat);if(r>=1)p.h=round((p.w-e)/r+e);else p.w=round((p.h-e)*r+e)}
-function limits(p){p.w=round(clamp(p.w,2,S.W));p.h=round(clamp(p.h,2,S.H));p.x=round(clamp(p.x,p.w/2,S.W-p.w/2));p.y=round(clamp(p.y,p.h/2,S.H-p.h/2));p.fw=round(clamp(p.fw,0,Math.min(p.w,p.h)*.22));p.mat=round(clamp(p.mat,0,Math.min(p.w,p.h)*.45-(p.frame==='无框'?0:p.fw)))}
-function arrange(y=current().y){let n=S.works.length;S.gap=clamp(S.gap,0,Math.floor(S.W/n*.7));let sum=S.works.reduce((a,p)=>a+p.w,0),free=S.W-S.gap*(n-1),k=Math.min(1,free/sum),x=(free-sum*k)/2;for(let p of S.works){p.w*=k;p.h*=k;p.x=x+p.w/2;p.y=y;x+=p.w+S.gap;limits(p)}if(k<.999)toast('组合超出墙宽，已等比缩小至墙内')}
-function count(n){let y=current().y;while(S.works.length<n){let p=clone(current()),id=S.library.find(a=>!S.works.some(b=>b.id===a.id))?.id||p.id;p.id=id;p.crop=[0,0,1,1];S.works.push(p)}S.works.length=n;S.active=Math.min(S.active,n-1);arrange(y)}
+function mountSize(p){
+ const border=p.mat+(p.frame==='无框'?0:p.fw);
+ return {width:round(p.w+2*border),height:round(p.h+2*border)}
+}
+function outerLabel(p){
+ const size=mountSize(p);
+ return '装裱外径 '+size.width+' × '+size.height+' cm'
+}
+function fitSize(p){
+ const aspect=ratio(p),longSide=Math.max(p.w,p.h);
+ const width=Math.min(longSide,longSide*aspect,S.W,S.H*aspect);
+ p.w=round(width);p.h=round(width/aspect);p.fit='contain';
+}
+function adoptArt(p,id,crop=[0,0,1,1]){
+ Object.assign(p,{id,crop});fitSize(p);limits(p)
+}
+function migrateDimensions(s){
+ if(s.dimensionBasis==='core')return;
+ for(const p of s.works){
+  const border=p.mat+(p.frame==='无框'?0:p.fw);
+  p.w=Math.max(2,round(p.w-2*border));p.h=Math.max(2,round(p.h-2*border));
+  fitSize(p);limits(p)
+ }
+ s.dimensionBasis='core'
+}
+function limits(p){
+ p.w=round(clamp(p.w,0.1,S.W));p.h=round(clamp(p.h,0.1,S.H));
+ p.fw=round(clamp(p.fw,0,30));p.mat=round(clamp(p.mat,0,Math.max(30,p.mat)));
+ const {width,height}=mountSize(p);
+ p.x=width>S.W?S.W/2:round(clamp(p.x,width/2,S.W-width/2));
+ p.y=height>S.H?S.H/2:round(clamp(p.y,height/2,S.H-height/2))
+}
+function arrange(y=current().y){
+ const total=S.works.reduce((w,p)=>w+mountSize(p).width,0)+S.gap*(S.works.length-1);
+ let left=(S.W-total)/2;
+ for(const p of S.works){const width=mountSize(p).width;p.x=round(left+width/2);p.y=y;left+=width+S.gap}
+ if(total>S.W)toast('装裱组合超出墙宽，请调整画间距或画芯尺寸')
+}
+function count(n){let y=current().y;while(S.works.length<n){let p=clone(current()),id=S.library.find(a=>!S.works.some(b=>b.id===a.id))?.id||p.id;adoptArt(p,id);S.works.push(p)}S.works.length=n;S.active=Math.min(S.active,n-1);arrange(y)}
 
 // Unit square to quadrilateral. The inverse is used for dragging and perspective sampling.
 function hom(q){
@@ -338,12 +373,12 @@ function hom(q){
 function inv([a,b,c,d,e,f,g,h,i]){return [e*i-f*h,c*h-b*i,b*f-c*e,f*g-d*i,a*i-c*g,c*d-a*f,d*h-e*g,b*g-a*h,a*e-b*d]}
 function point(M,x,y){let w=M[6]*x+M[7]*y+M[8];return [(M[0]*x+M[1]*y+M[2])/w,(M[3]*x+M[4]*y+M[5])/w]}
 function valid(q){return q.every(([x,y],i)=>{let [a,b]=q[(i+1)%4],[c,d]=q[(i+2)%4];return (a-x)*(d-b)-(b-y)*(c-a)>.002})}
-function bounds(p){let M=hom(S.q);return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>point(M,(p.x+a*p.w/2)/S.W,(p.y+b*p.h/2)/S.H))}
+function bounds(p){let {width,height}=mountSize(p),M=hom(S.q);return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>point(M,(p.x+a*width/2)/S.W,(p.y+b*height/2)/S.H))}
 function path(c,q){c.beginPath();for(let p of q)c.lineTo(...p);c.closePath()}
 function dist(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1])}
 function mounted(p,w,h){
  let a=make(w,h),c=a.getContext('2d',{willReadFrequently:true});w=a.width;h=a.height;
- let z=w/p.w,F=p.frame==='无框'?0:p.fw*z,L=F+p.mat*z,W=w-2*L,H=h-2*L,im=asset(p.id),[x,y,r,s]=p.crop,iw=r*im.width,ih=s*im.height,K=(p.fit==='contain'?Math.min:Math.max)(W/iw,H/ih);
+ let z=w/mountSize(p).width,F=p.frame==='无框'?0:p.fw*z,L=F+p.mat*z,W=w-2*L,H=h-2*L,im=asset(p.id),[x,y,r,s]=p.crop,iw=r*im.width,ih=s*im.height,K=Math.min(W/iw,H/ih);
  c.fillStyle=p.matColor;c.fillRect(0,0,w,h);c.save();c.beginPath();c.rect(L,L,W,H);c.clip();c.imageSmoothingQuality='high';
  c.drawImage(im,x*im.width,y*im.height,iw,ih,(w-iw*K)/2,(h-ih*K)/2,iw*K,ih*K);
  if(p.br!==100||p.ct!==100||p.sat!==100||p.temp){
@@ -363,9 +398,10 @@ function mounted(p,w,h){
  return a
 }
 function project(c,p,q){
- let w=Math.max(dist(q[0],q[1]),dist(q[2],q[3])),h=Math.max(dist(q[1],q[2]),dist(q[0],q[3])),z=w/p.w;
+ let w=Math.max(dist(q[0],q[1]),dist(q[2],q[3])),h=Math.max(dist(q[1],q[2]),dist(q[0],q[3])),z=w/mountSize(p).width;
  if(p.sh){c.save();path(c,q);let t=p.angle*Math.PI/180;c.shadowColor=p.color;c.globalAlpha=p.opacity/100;c.shadowBlur=z*p.blur;c.shadowOffsetX=z*p.dist*Math.cos(t);c.shadowOffsetY=z*p.dist*Math.sin(t);c.fillStyle=p.color;c.fill();c.shadowBlur=z*.55;c.shadowOffsetX=0;c.shadowOffsetY=z*.3;c.fill();c.restore()}
- let M=hom(q),k=Math.min(1,4096/Math.max(w,h)),a=mounted(p,w*k,h*k);
+ const outer=mountSize(p),density=Math.min(4096/Math.max(outer.width,outer.height),Math.max(w/outer.width,h/outer.height));
+ let M=hom(q),a=mounted(p,outer.width*density,outer.height*density);
  c.save();path(c,q);c.clip();
  if(Math.abs(M[6])+Math.abs(M[7])<.00001){c.setTransform(M[0],M[3],M[1],M[4],M[2],M[5]);c.drawImage(a,0,0,1,1)}
  else{
@@ -399,7 +435,7 @@ function render(out,ui=false,marks=false){
  if(ui&&mode==='mask'){c.globalAlpha=.36;c.drawImage(a,0,0);c.globalAlpha=1}
  b.globalCompositeOperation='source-in';b.drawImage(bg,0,0,w,h);c.globalAlpha=ui&&mode==='mask'?0.65:1;c.drawImage(a,0,0);c.globalAlpha=1}
  S.works.forEach((p,i)=>{let q=P(bounds(p));if(ui&&!mode&&i===S.active&&(S.works.length>1||drag?.kind==='art')&&!$('#app').classList.contains('focus')){line(q,'#fff',2);line(q,'#a54d2b',1,[5,3])}
- if(marks){let [x,y]=point(hom(q),.5,1);tag(x,y+17*px,p.w+' × '+p.h+' cm')}})
+ if(marks){let [x,y]=point(hom(q),.5,1);tag(x,y+17*px,outerLabel(p))}})
 }
 function paint(){
  if(!ready||stage.clientHeight<=4||stage.clientWidth<=24)return;let im=asset(S.bg),W=stage.clientWidth,H=stage.clientHeight,scale=Math.min((W-24)/im.width,(H-4)/im.height)*zoom,w=im.width*scale,h=im.height*scale;
@@ -426,18 +462,18 @@ function panel(reset=false){
  if(!tab){
  html=sec('挂画组合','<small>共 '+n+' 幅</small>')+seg('count',['单幅','双幅','三幅'],n-1)+sel+
  `<div class="work"><img id="workimg" alt="当前画作"><div class="grow"><input aria-label="画作名称" type="text" data-k="name" maxlength="48" value="${esc(artName(p.id))}"><div class="row pcLinks">${btn('replace','替换','link')}${btn('straight','四点校正','link','quad')}${btn('crop','裁剪','link')}${!demo[p.id]?btn('forget','移除','link'):''}</div></div></div>`+end;
- html+=sec('成品尺寸',btn('lock',lock?'锁定比例':'自由尺寸','link',lock?'lock':'unlock'))+
+ html+=sec('画芯尺寸',btn('lock',lock?'锁定比例':'自由尺寸','link',lock?'lock':'unlock'))+
  grid(field('w','宽度',p.w,2,S.W),field('h','高度',p.h,2,S.H))+
  '<div class="chips">'+[[60,80],[75,100],[80,120],[100,100]].map(([w,h],i)=>btn('size:'+i,p.w>p.h?h+'×'+w:w+'×'+h)).join('')+btn('rotate','横竖互换')+'</div>'+
- seg('fit',['铺满裁切','完整显示'],p.fit==='cover'?0:1)+row('<small>含外框和卡纸</small>',btn('ratio','匹配画芯比例','link'))+end;
+ row('<small class="outerMeasure">'+outerLabel(p)+'</small>',btn('ratio','匹配画芯比例','link'))+end;
  html+=sec('挂画位置',btn('align',all?'等距居中':'水平居中','link','center'))+
  grid(field('x','中心距左边',p.x,0,S.W),field('y','中心距上边',p.y,0,S.H))+
- (all?grid(field('gap','统一画间距',S.gap,0,S.W),btn('align','对齐并排布'))+'<small>按当前画的中心高度对齐，超出墙宽时按比例缩小。</small>':'<small>可直接拖动画作，方向键微调 1 cm。</small>')+end
+ (all?grid(field('gap','统一画间距',S.gap,0,S.W),btn('align','对齐并排布'))+'<small>按当前画的中心高度对齐，间距按装裱外缘计算。</small>':'<small>可直接拖动画作，方向键微调 1 cm。</small>')+end
  }else if(tab===1){
  html=sec('画框材质',all?check('sync','同步各幅',S.sync):'')+sel+'<div class="swatches">'+Object.entries(woods).map(([t,c])=>btn('wood:'+t,'<i style="background:'+(t==='无框'?'linear-gradient(135deg,white 48%,#c07750 49%,#c07750 51%,white 52%)':c)+'"></i>'+t,p.frame===t?'sel':'')).join('')+'</div>'+
  grid(field('fw','框宽',p.fw,0,30),'<div>'+color('frame','自选色',woods[p.frame]&&p.frame!=='无框'?woods[p.frame]:p.frame==='无框'?'#634331':p.frame)+'</div>')+
  grid(btn('texture','上传线条'),btn('sample','参考图取色'))+'<small>上传横向框条贴图，或从参考图点选框色。预设为近似色。</small>'+end+
- sec('卡纸与玻璃')+range('mat','四边留白',p.mat,0,Math.max(p.mat,Math.min(20,Math.floor(Math.min(p.w,p.h)*.45-p.fw))),' cm',.5)+color('matColor','卡纸颜色',p.matColor)+check('glass','模拟玻璃反光',p.glass)+end;
+ sec('卡纸与玻璃','<small class="outerMeasure">'+outerLabel(p)+'</small>')+range('mat','四边留白',p.mat,0,Math.max(30,p.mat),' cm',.5)+color('matColor','卡纸颜色',p.matColor)+check('glass','模拟玻璃反光',p.glass)+end;
  }else if(tab===2){
  html=sec('画面调色',all?check('sync','同步各幅',S.sync):btn('light:自然光','还原','link'))+sel+
  '<div class="chips">'+Object.keys(pres).map(t=>btn('light:'+t,t,Object.keys(light).every(k=>pres[t][k]===p[k])?'on':'')).join('')+'</div>'+
@@ -475,7 +511,7 @@ function change(k,v){
  else if(['w','h','x','y'].includes(k)){
  let t=k==='w'?'h':'w';if(lock&&['w','h'].includes(k)){let z=Math.min(v/p[k],(t==='w'?S.W:S.H)/p[t]);p[t]*=z;v=p[k]*z}p[k]=v
  }else forStyle(k,a=>{a[k]=v;if(k==='frame')a.texture=null});
- S.works.forEach(limits);changed();chromeUI();draw()
+ S.works.forEach(limits);for(const el of ins.querySelectorAll('.outerMeasure'))el.textContent=outerLabel(p);changed();chromeUI();draw()
 }
 ins.oninput=e=>{let b=e.target,k=b.dataset.k;if(!['range','color'].includes(b.type))return;if(!b.dataset.dirty){if(k!=='brush')checkpoint();b.dataset.dirty='1'}let v=b.type==='range'?+b.value:b.value;if(b.type==='range')b.previousElementSibling.textContent=v+b.dataset.unit;change(k,v)};
 ins.onchange=e=>{let b=e.target,k=b.dataset.k;if(!k)return;
@@ -494,7 +530,7 @@ function wall(pt){let [x,y]=point(inv(hom(S.q)),...pt);return [x*S.W,y*S.H]}
 cv.onpointerdown=e=>{
  if(drag||compare||!ready)return;let pt=coord(e),r=cv.getBoundingClientRect(),kind=mode||'art',i;
  if(mode==='cal'){let ds=S.q.map(q=>handlePos(q,r.width,r.height)).map(q=>Math.hypot((q[0]-pt[0])*r.width,(q[1]-pt[1])*r.height));i=ds.indexOf(Math.min(...ds));if(ds[i]>52){if(zoom<=1)return;kind='pan'}}
- if(!mode){let [x,y]=wall(pt);i=S.works.findLastIndex(p=>Math.abs(x-p.x)<=p.w/2&&Math.abs(y-p.y)<=p.h/2);
+ if(!mode){let [x,y]=wall(pt);i=S.works.findLastIndex(p=>Math.abs(x-p.x)<=mountSize(p).width/2&&Math.abs(y-p.y)<=mountSize(p).height/2);
  if(i<0){if(zoom<=1)return;kind='pan'}else {S.active=i;panel();strip()}}
  let p=current();drag={kind,i,pt,origin:kind==='cal'?[...S.q[i]]:null,x:p.x,y:p.y,start:[e.clientX,e.clientY],dx,dy,id:e.pointerId};cv.setPointerCapture(e.pointerId);
  if(kind==='mask'){checkpoint();S.strokes.push({r:brush/r.width,e:erase,pts:[pt]});drag.moved=true}
@@ -531,7 +567,7 @@ async function files(fs,type){
  $('#app').classList.remove('focus');let w=clamp(round(240*im.width/im.height),50,2000);
  apply(()=>{S.bg=id;S.name=n.slice(0,36)||'新空间';S.q=[[.1,.1],[.9,.1],[.9,.9],[.1,.9]];S.W=w;S.H=240;S.calibrated=false;S.strokes=[];S.works.forEach(a=>{let k=Math.min(1,w/a.w,240/a.h);a.w*=k;a.h*=k});arrange(112);tab=3;mode='cal';resetView()},true)
  }else if(type==='texture')apply(()=>forStyle('frame',p=>{p.frame='#735642';p.texture=id;if(!p.fw)p.fw=2}));
- else {apply(()=>{S.library.unshift(...list);Object.assign(current(),{id,crop:[0,0,1,1]});if(mode)mode='';tab=0},true);$('#strip').scrollLeft=0;if(list.length!==fs.length)toast('已载入 '+list.length+' 幅，其余格式无法读取');correctArt(id,list)}
+ else {apply(()=>{S.library.unshift(...list);adoptArt(current(),id);if(mode)mode='';tab=0},true);$('#strip').scrollLeft=0;if(list.length!==fs.length)toast('已载入 '+list.length+' 幅，其余格式无法读取');correctArt(id,list)}
 }
 // Coordinates stay in source-image space, independent of display scale and rotation.
 function artCorners(pts,w,h){
@@ -722,7 +758,7 @@ function correctArt(id,queue=null,index=0){
    const name=artName(id).replace(/ · 校正$/,'')+' · 校正';
    apply(()=>{
     S.library.unshift({id:newID,n:name});
-    if(index===0)Object.assign(current(),{id:newID,crop:[0,0,1,1],fit:'contain'})
+    if(index===0)adoptArt(current(),newID)
    });
    $('#strip').scrollLeft=0;
    advance();if(!dlg.open)toast('画芯已拉正，原图已保留')
@@ -748,7 +784,7 @@ function editImage(id,sample=false){
  $('[data-a=trim]').onclick=()=>{g.drawImage(im,0,0,w,h);let d=g.getImageData(0,0,w,h).data,X=w,Y=h,A=-1,B=-1;
  for(let i=0;i<d.length;i+=4)if(d[i+3]>32&&Math.min(d[i],d[i+1],d[i+2])<236){let x=(i/4)%w,y=Math.floor(i/4/w);X=Math.min(X,x);Y=Math.min(Y,y);A=Math.max(A,x);B=Math.max(B,y)}
  if(A>X&&B>Y)q=[X/w,Y/h,(A-X+1)/w,(B-Y+1)/h];show()}}
- $('[data-a=accept]').onclick=()=>{apply(()=>{if(sample)forStyle('frame',a=>{a.frame=$('#picked').value;a.texture=null});else current().crop=q});dlg.close()};show()
+ $('[data-a=accept]').onclick=()=>{apply(()=>{if(sample)forStyle('frame',a=>{a.frame=$('#picked').value;a.texture=null});else adoptArt(current(),id,q)});dlg.close()};show()
 }
 // Each project snapshot refers to immutable, locally stored image assets.
 let timer,draftNo=0,stored=new Set(),sessions=[],writing=Promise.resolve();
@@ -778,14 +814,14 @@ async function importFile(f){
  if(!num(s.W,10)||!num(s.H,10)||!num(s.gap)||!Number.isInteger(s.active)||typeof s.name!=='string'||s.q.length!==4||!s.q.every(pt)||!Array.isArray(s.strokes)||!s.strokes.every(st=>num(st.r,0,10)&&st.pts.length>0&&st.pts.every(pt))||!s.library.every(o=>typeof o.n==='string'&&typeof o.id==='string')||typeof s.bg!=='string')throw Error();
  for(let p of s.works){
  if(!Object.keys(slot('1')).every(k=>Object.hasOwn(p,k))||![p.matColor,p.color].every(hex)||!(Object.hasOwn(woods,p.frame)||hex(p.frame))||!p.crop.every(i=>num(i,0,1))||p.crop.length!==4||p.crop[2]===0||p.crop[3]===0||!['contain','cover'].includes(p.fit)||!(p.texture===null||typeof p.texture==='string'))throw Error();
- if(!['w','h','x','y','fw','mat','br','ct','sat','spot','opacity','blur','dist','angle'].every(k=>num(p[k]))||!num(p.temp,-70,70)||!(p.w>=2&&p.h>=2)||!num(p.dist,0,15)||!num(p.blur,0,12))throw Error();
+ if(!['w','h','x','y','fw','mat','br','ct','sat','spot','opacity','blur','dist','angle'].every(k=>num(p[k]))||!num(p.temp,-70,70)||!(p.w>=0.1&&p.h>=0.1)||!num(p.dist,0,15)||!num(p.blur,0,12))throw Error();
  }
  let map=new Map;for(let id of refs(s)){let src=imgs[id];if(!/^data:image\/(png|jpeg|webp|avif|gif|bmp);base64,/i.test(src))throw Error();let key=uid();await decode(key,src);map.set(id,key)}
  let mapped=id=>map.get(id)||id;s.bg=mapped(s.bg);s.library.forEach(a=>a.id=mapped(a.id));s.works.forEach(p=>{p.id=mapped(p.id);p.texture=mapped(p.texture)});
  if(!asset(s.bg)||!s.library.every(a=>asset(a.id))||!s.works.every(p=>!p.texture||asset(p.texture)))throw Error();
  openState(s);toast('已载入可编辑项目')
 }
-function openState(s){dlg.close();apply(()=>{S=clone(s);mode='';tab=0;resetView()},true)}
+function openState(s){dlg.close();apply(()=>{S=clone(s);migrateDimensions(S);mode='';tab=0;resetView()},true)}
 function thumb(s){let a=make(210,210*asset(s.bg).height/asset(s.bg).width);render(a);return a.toDataURL('image/jpeg',.77)}
 async function saveRecord(name,auto=false,replace=''){
  let rec={name,auto,id:replace||uid(),stamp:new Date().toLocaleString('zh-CN'),img:thumb(S),s:clone(S)};
@@ -836,18 +872,18 @@ async function act(action){
  if(a==='plus'||a==='minus'){zoom=clamp(zoom*(a==='plus'?1.25:.8),1,4);draw()}
  if(a==='count'&&S.works.length!==i+1)apply(()=>count(i+1));
  if(a==='select'){S.active=i;compare=false;refresh()}
- if(a==='pick'&&p.id!==t){apply(()=>{p.id=t;p.crop=[0,0,1,1];mode=''});if(tab===3){tab=0;panel(true)}}
+ if(a==='pick'&&p.id!==t){apply(()=>{adoptArt(p,t);mode=''});if(tab===3){tab=0;panel(true)}}
  if(a==='straight')correctArt(p.id);
  if(a==='crop')editImage(p.id);
  if(a==='forget'){modal('从当前画作库移除？','<p>'+esc(artName(p.id))+'</p><small>已保存的方案会保留这张画。当前使用它的画位将换成第一张可用画作，可撤销。</small>'+grid(btn('close','取消'),btn('forgetYes','移除','primary')))}
- if(a==='forgetYes'){dlg.close();let id=p.id;apply(()=>{S.library=S.library.filter(o=>o.id!==id);for(let a of S.works)if(a.id===id){a.id=S.library[0].id;a.crop=[0,0,1,1]}})}
+ if(a==='forgetYes'){dlg.close();let id=p.id;apply(()=>{S.library=S.library.filter(o=>o.id!==id);for(let a of S.works)if(a.id===id){adoptArt(a,S.library[0].id)}})}
  if(a==='lock'){lock=!lock;panel()}
  if(a==='align')apply(()=>arrange());
  if(a==='fit'&&t!==undefined)apply(()=>p.fit=i?'contain':'cover');
  if(a==='size'||a==='rotate'||a==='ratio')apply(()=>{
  if(a==='ratio')fitSize(p);
- if(a==='rotate')[p.w,p.h]=[p.h,p.w];
- if(a==='size'){let [w,h]=[[60,80],[75,100],[80,120],[100,100]][i];[p.w,p.h]=p.w>p.h?[h,w]:[w,h]}
+ if(a==='rotate'){[p.w,p.h]=[p.h,p.w];}
+ if(a==='size'){let [w,h]=[[60,80],[75,100],[80,120],[100,100]][i];[p.w,p.h]=p.w>p.h?[h,w]:[w,h];if(lock)fitSize(p)}
  let k=Math.min(1,S.W/p.w,S.H/p.h);p.w*=k;p.h*=k;limits(p);if(k<1)toast('超出墙面，已按比例缩小')
  });
  if(a==='wood')apply(()=>forStyle('frame',a=>{a.frame=t;a.texture=null;limits(a)}));
@@ -1003,4 +1039,4 @@ document.addEventListener('visibilitychange',()=>{
 ensureOffline();
 
 })();
-</script><!--onsite-fast-3--><!--onsite-1.0--><!--art-correction-1--><!--huajing-shell-end--></body></html>
+</script><!--onsite-frame-4--><!--onsite-1.0--><!--art-correction-1--><!--huajing-shell-end--></body></html>

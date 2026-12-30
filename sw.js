@@ -1,7 +1,7 @@
 'use strict';
 const base=self.registration.scope;
 const path=new URL(base).pathname;
-const version='onsite-1.0-r3-'+path;
+const version='onsite-1.0-r4-'+path;
 const url=name=>new URL(name,base).href;
 const main=url('index.html');
 const launch=url('start.html');
@@ -11,7 +11,7 @@ const recognized=new Set([...required,...extras]);
 async function validPage(response){
  if(!response||!response.ok)return false;
  const text=await response.clone().text();
- return text.includes('<!--onsite-fast-3-->') && text.includes('<!--huajing-shell-end-->') && text.includes('id="samples"');
+ return text.includes('<!--onsite-frame-4-->') && text.includes('<!--huajing-shell-end-->') && text.includes('id="samples"');
 }
 async function fetchLimit(resource,ms){
  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),ms);
@@ -23,7 +23,7 @@ async function fetchLimit(resource,ms){
 }
 async function cachePage(){
  const c=await caches.open(version);
- let r=await fetchLimit(main+'?rev=onsite-r3',16000);
+ let r=await fetchLimit(main+'?rev=onsite-r4',16000);
  if(!await validPage(r))throw Error('Incomplete startup page');
  await c.put(main,r)
 }
@@ -40,7 +40,7 @@ async function storeMissing(list){
 self.addEventListener('install',event=>event.waitUntil(cachePage().then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
  await self.clients.claim();
- await Promise.all(['huajing-mobile-v1-','onsite-1.0-r1-','onsite-1.0-r2-'].map(v=>caches.delete(v+path)));
+ await Promise.all(['onsite-1.0-r3-','huajing-mobile-v1-','onsite-1.0-r1-','onsite-1.0-r2-'].map(v=>caches.delete(v+path)));
 })()));
 self.addEventListener('fetch',event=>{
  const request=event.request;
